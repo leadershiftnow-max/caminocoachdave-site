@@ -116,6 +116,8 @@
     var hosts = document.querySelectorAll("[data-camino-guide]");
     for (var i = 0; i < hosts.length; i++) build(hosts[i]);
   }
+  // Single-page apps call this again after they render the placeholder.
+  window.CaminoGuideInit = init;
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();
