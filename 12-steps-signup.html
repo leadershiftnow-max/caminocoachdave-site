@@ -99,6 +99,14 @@
   .choice.sel { border-color: var(--gold); background: rgba(254, 221, 0, 0.06); }
   .tag { display: inline-block; margin-left: 8px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--night); background: var(--gold); border-radius: 99px; padding: 2px 9px; vertical-align: 2px; font-weight: 700; }
+  .gift { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-top: 12px; }
+  .chip { min-height: 48px; padding: 10px 20px; border-radius: 99px; border: 1px solid var(--stone-edge); background: var(--field);
+    color: var(--bone); font: inherit; font-weight: 600; cursor: pointer; }
+  .chip:hover { border-color: var(--bone-faint); }
+  .chip.sel { border-color: var(--gold); background: rgba(254, 221, 0, 0.06); }
+  .amt { position: relative; flex: 1 1 170px; max-width: 230px; }
+  .amt .cur { position: absolute; left: 14px; top: 13px; color: var(--bone-dim); pointer-events: none; }
+  .amt input { padding-left: 28px; }
   .err { color: var(--error); font-size: 14px; margin-top: 6px; }
   .bad { border-color: var(--error) !important; }
 
@@ -159,6 +167,12 @@
     <h1>Thank you. Your place is held.</h1>
     <p class="lede">Your payment went through. Dave will confirm by email, usually within a day or two.</p>
     <p class="muted" style="margin-top:22px">If you paid the deposit, your balance is due within 30 days, and everything by Thursday, January 28, 2027. You can come back to this same link to pay it.</p>
+    <div class="card" id="gift-card">
+      <h2 id="gift-h" style="margin-bottom:8px">Help someone else walk</h2>
+      <p class="muted" id="gift-p">Not everyone in recovery can afford this walk. If you&rsquo;d like to, you can add a gift to the scholarship fund to help someone else make it. The amount is entirely up to you.</p>
+      <div class="actions"><a class="btn ghost" id="gift-btn" href="#" rel="noopener">Give to the scholarship fund</a></div>
+      <p class="muted small" style="margin-top:14px">A gift is its own card payment. It goes to CaminoLife Coaching LLC for 12 Steps on the Camino scholarships. CaminoLife is not a charity, so gifts are not tax deductible.</p>
+    </div>
     <div class="actions"><a class="btn ghost" href="?">Back to the sign-up page</a></div>
   </div>
 </section>
@@ -240,6 +254,19 @@
           <span class="d">Lodging only. A quiet evening and a proper start the next morning instead of a hard landing on the highway. Meals after the farewell brunch are on you.</span></span>
       </label>
 
+      <h3>A scholarship gift</h3>
+      <p class="muted">Optional. Not everyone in recovery can afford this walk. If you&rsquo;d like to, add a gift to the scholarship fund to help someone else make it. The amount is entirely up to you.</p>
+      <div class="gift" role="group" aria-label="Scholarship gift amount">
+        <button type="button" class="chip" data-gift="25">$25</button>
+        <button type="button" class="chip" data-gift="50">$50</button>
+        <button type="button" class="chip" data-gift="100">$100</button>
+        <div class="amt">
+          <span class="cur" aria-hidden="true">$</span>
+          <input type="text" id="scholarship_gift" name="scholarship_gift" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="Other amount" aria-label="Scholarship gift amount in dollars (optional)">
+        </div>
+      </div>
+      <p class="muted small" style="margin-top:10px">Leave it blank for no gift. A gift is its own card payment, right after your retreat payment. It goes to CaminoLife Coaching LLC for 12 Steps on the Camino scholarships. CaminoLife is not a charity, so gifts are not tax deductible.</p>
+
       <h3>How you'll pay</h3>
       <div role="radiogroup" aria-label="Payment choice">
         <label class="choice sel" data-pay="full">
@@ -317,6 +344,7 @@
         <a class="btn" id="pay-main" href="#" rel="noopener">Pay by card</a>
       </div>
       <p class="muted small" style="margin-top:14px">Stripe&rsquo;s secure checkout opens in this window. You can pay with a debit or credit card. Your payment goes to Dave Hall and shows on your statement as CAMINOCOACHDAVE.COM.</p>
+      <p class="muted small" id="gift-note" style="margin-top:14px" hidden></p>
       <details id="switch">
         <summary id="switch-label">Pay the other way instead</summary>
         <div class="actions"><a class="btn ghost" id="pay-alt" href="#" rel="noopener"></a></div>
@@ -361,6 +389,10 @@
     balance: "https://buy.stripe.com/fZu4gAgGwb27gdr3Zg3sI04",        // $1,995
     balance_extra: "https://buy.stripe.com/bJecN6eyo1rxf9n8fw3sI05",  // $1,995 + $85
   };
+  // Scholarship fund: the donor chooses the amount in Stripe (minimum $10). The form's amount is
+  // only pre-filled there, and it is always a separate payment from the retreat.
+  const GIFT_LINK = "https://donate.stripe.com/28E9AU4rwdrM4cP2uS53O00";
+  const GIFT_MIN = 10, GIFT_MAX = 10000;
   const ENDPOINT = "https://rjovgilbrgacmynnpgsh.supabase.co/functions/v1/twelve-steps-register";
   const WAIVER_VERSION = "2026-10-14";
   const WAIVER_SHA256 = "a0dc0dd87a641bbbbc4e9c871b6f16754477f07e9e19e58faf487635c2169c22";
@@ -377,6 +409,14 @@
   // matches its signed row in twelve_steps_registrations.
   function pay(kind, id) {
     return STRIPE[kind] + (id ? "?client_reference_id=" + encodeURIComponent(String(id).replace(/[^A-Za-z0-9_-]/g, "")) : "");
+  }
+
+  const refId = (id) => encodeURIComponent(String(id).replace(/[^A-Za-z0-9_-]/g, ""));
+  function giftUrl(amount, id) {
+    const q = [];
+    if (amount) q.push("prefilled_amount=" + amount * 100);
+    if (id) q.push("client_reference_id=" + refId(id));
+    return GIFT_LINK + (q.length ? "?" + q.join("&") : "");
   }
 
   const store = {
@@ -397,7 +437,19 @@
 
   // Returning from Stripe
   const qs = new URLSearchParams(location.search);
-  if (qs.get("paid") === "1") { $("thanks").hidden = false; $("main").hidden = true; return; }
+  if (qs.get("paid") === "1") {
+    const was = store.get() || {};
+    const g = Number(was.scholarship_gift) || 0;
+    if (g) {
+      $("gift-h").textContent = "Your scholarship gift";
+      $("gift-p").textContent = "You offered " + money(g) + " to help someone else walk. Thank you. You can still change the amount at checkout.";
+      $("gift-btn").textContent = "Give " + money(g) + " to the scholarship fund";
+      $("gift-btn").classList.remove("ghost");
+    }
+    $("gift-btn").href = giftUrl(g, was.id);
+    $("thanks").hidden = false; $("main").hidden = true; return;
+  }
+  $("gift-card").hidden = true;
 
   const form = $("signup");
   const choiceInputs = [...form.querySelectorAll("input[name=payment_choice]")];
@@ -417,6 +469,27 @@
   }
   form.addEventListener("change", refreshChoices);
   refreshChoices();
+
+  // Scholarship gift: blank means none. Returns 0 for none, -1 for something we can't use.
+  const giftBox = $("scholarship_gift");
+  const chips = [...form.querySelectorAll(".chip[data-gift]")];
+  function giftAmount() {
+    const raw = giftBox.value.trim().replace(/^\$/, "").replace(/,/g, "").replace(/\.0{1,2}$/, "");
+    if (!raw || raw === "0") return 0;
+    if (!/^\d+$/.test(raw)) return -1;
+    const n = Number(raw);
+    return n >= GIFT_MIN && n <= GIFT_MAX ? n : -1;
+  }
+  function syncChips() {
+    const g = giftAmount();
+    chips.forEach((c) => { const on = Number(c.dataset.gift) === g; c.classList.toggle("sel", on); c.setAttribute("aria-pressed", on ? "true" : "false"); });
+  }
+  chips.forEach((c) => c.addEventListener("click", () => {
+    giftBox.value = c.classList.contains("sel") ? "" : c.dataset.gift;
+    syncChips();
+  }));
+  giftBox.addEventListener("input", syncChips);
+  syncChips();
 
   $("sigdate").textContent = "Date: " + today.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
@@ -488,6 +561,12 @@
         $("pay-alt").href = depUrl;
       } else { $("switch").hidden = true; }
     }
+    const gift = Number(rec.scholarship_gift) || 0;
+    if (gift) {
+      rows.push(["Scholarship gift (its own payment, right after this one)", money(gift)]);
+      $("gift-note").textContent = "Your " + money(gift) + " scholarship gift is not part of this payment. You'll see its button as soon as this payment goes through.";
+      $("gift-note").hidden = false;
+    }
     $("pay-sum").innerHTML = rows.map(([a, b]) => "<div><span>" + a + "</span><span>" + b + "</span></div>").join("");
     $("pay").scrollIntoView({ behavior: "smooth", block: "start" });
     $("pay").focus({ preventScroll: true });
@@ -509,6 +588,8 @@
     if (digits(v("emergency_phone")) < 7) errs.push(["emergency_phone", "Please enter their full phone number."]);
     if (!v("signature")) errs.push(["signature", "Type your full legal name to sign."]);
     else if (norm(v("signature")) !== norm(v("legal_name"))) errs.push(["signature", "Your signature has to match your legal name exactly."]);
+    const gift = giftAmount();
+    if (gift < 0) errs.push(["scholarship_gift", "Enter a whole dollar amount of $" + GIFT_MIN + " or more, or leave it blank."]);
     const boxErrs = [];
     if (!$("waiver_agreed").checked) boxErrs.push("Please tick the box to agree to the release.");
     if (!$("terms_agreed").checked) boxErrs.push("Please tick the box to agree to the payment terms.");
@@ -524,8 +605,10 @@
     const payload = {
       legal_name: v("legal_name"), email: v("email"), phone: v("phone"),
       emergency_name: v("emergency_name"), emergency_phone: v("emergency_phone"),
-      dietary: $("dietary").value, notes: $("notes").value,
-      extra_night: $("extra_night").checked,
+      dietary: $("dietary").value,
+      // The pledge rides in the notes so Dave sees it on the registration.
+      notes: [$("notes").value.trim(), gift ? "[Scholarship gift offered: " + money(gift) + ", paid separately]" : ""].filter(Boolean).join("\n\n"),
+      extra_night: $("extra_night").checked, scholarship_gift: gift,
       payment_choice: (choiceInputs.find((i) => i.checked) || {}).value,
       waiver_agreed: true, terms_agreed: true,
       signature: v("signature"),
@@ -544,6 +627,7 @@
         return;
       }
       const rec = { id: data.id, signed_at: data.signed_at, legal_name: payload.legal_name, extra_night: payload.extra_night,
+        scholarship_gift: gift,
         payment_choice: payload.payment_choice, waiver_version: WAIVER_VERSION };
       store.set(rec);
       showPayment(rec);
